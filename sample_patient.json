@@ -1,0 +1,22 @@
+{
+  "patient_id": "patient-001",
+  "demographics": {
+    "name": "Jane Doe",
+    "age": 38,
+    "gender": "female",
+    "medical_record_number": "MRN-12345"
+  },
+  "notes": [
+    "Patient reports persistent fatigue for the past 3 weeks, especially after work.",
+    "History of asthma with occasional inhaler use, no recent hospital admissions.",
+    "Patient is following a low-sodium diet and has started a mild walking routine."
+  ],
+  "medications": [
+    {"name": "Albuterol", "dose": "2 puffs", "frequency": "as needed"},
+    {"name": "Lisinopril", "dose": "10 mg", "frequency": "once daily"}
+  ],
+  "lab_results": [
+    {"test": "Hemoglobin A1c", "value": "5.8", "units": "%"},
+    {"test": "Cholesterol", "value": "188", "units": "mg/dL"}
+  ]
+}

@@ -1,0 +1,68 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: ankane/pgvector:latest
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: healthcare
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/01-init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  data_service:
+    build: ./data_service
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data_service:/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+  vector_service:
+    build: ./vector_service
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./vector_service:/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8001 --reload
+
+  ai_service:
+    build: ./ai_service
+    env_file: .env
+    depends_on:
+      - vector_service
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./ai_service:/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8002 --reload
+
+  api_gateway:
+    build: ./api_gateway
+    env_file: .env
+    depends_on:
+      - ai_service
+    ports:
+      - "8003:8003"
+    volumes:
+      - ./api_gateway:/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8003 --reload
+
+volumes:
+  postgres_data:
