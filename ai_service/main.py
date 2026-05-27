@@ -1,21 +1,35 @@
-import os
-from typing import List
-
 import requests
+from functools import lru_cache
+from typing import Any, Dict, List, Optional
+
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-from dotenv import load_dotenv
 from openai import OpenAI
+from pydantic import BaseModel
 
-load_dotenv()
+from common.openai_helpers import create_openai_client, embed_text
+from common.settings import BaseServiceSettings, get_settings
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-VECTOR_SERVICE_URL = os.getenv("VECTOR_SERVICE_URL", "http://vector_service:8001/search")
-EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-3-large")
-VECTOR_DIM = int(os.getenv("VECTOR_DIM", "3072"))
-LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
 
-openai_client = OpenAI(api_key=OPENAI_API_KEY)
+class AIServiceSettings(BaseServiceSettings):
+    openai_api_key: str = ""
+    vector_service_url: str = "http://vector_service:8001/search"
+    embedding_model: str = "text-embedding-3-small"
+    vector_dim: int = 1536
+    llm_model: str = "gpt-3.5-turbo"
+    vector_timeout: int = 30
+
+    class Config:
+        env_file = ".env"
+
+
+@lru_cache()
+def get_settings() -> AIServiceSettings:
+    return AIServiceSettings()
+
+
+settings = get_settings()
+openai_client = create_openai_client(settings.openai_api_key)
+vector_session = requests.Session()
 app = FastAPI(title="Healthcare AI Service")
 
 
@@ -25,48 +39,86 @@ class AskRequest(BaseModel):
     top_k: int = 5
 
 
-@app.post("/ask")
+class AskResponse(BaseModel):
+    patient_id: str
+    question: str
+    answer: str
+    context: str
+
+
+class VectorSearchResult(BaseModel):
+    patient_id: str
+    chunk: str
+    metadata: Optional[Dict[str, Any]] = None
+
+
+class VectorSearchResponse(BaseModel):
+    chunks: List[VectorSearchResult]
+
+
+def build_prompt(context: str, question: str) -> str:
+    return (
+        "You are a healthcare assistant. Use only the information provided from the patient record to answer the user question. "
+        "If the answer cannot be found in the context, say that the information is unavailable.\n\n"
+        f"Patient context:\n{context}\n\nQuestion: {question}\nAnswer:"
+    )
+
+
+def get_question_embedding(question: str) -> List[float]:
+    return embed_text(openai_client, settings.embedding_model, question, settings.vector_dim)
+
+
+def query_vector_service(question_embedding: List[float], patient_id: str, top_k: int) -> VectorSearchResponse:
+    payload = {
+        "query_embedding": question_embedding,
+        "patient_id": patient_id,
+        "top_k": top_k,
+    }
+    response = vector_session.post(settings.vector_service_url, json=payload, timeout=settings.vector_timeout)
+    response.raise_for_status()
+    return VectorSearchResponse.parse_obj(response.json())
+
+
+def create_answer(context: str, question: str) -> str:
+    prompt = build_prompt(context, question)
+    completion = openai_client.chat.completions.create(
+        model=settings.llm_model,
+        messages=[{"role": "user", "content": prompt}],
+        max_tokens=400,
+        temperature=0.2,
+    )
+
+    choice = completion.choices[0].message
+    if isinstance(choice, dict):
+        return choice.get("content", "").strip()
+
+    return getattr(choice, "content", "").strip()
+
+
+@app.post("/ask", response_model=AskResponse)
 def ask_question(request: AskRequest):
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
     try:
-        vector_payload = {
-            "query_embedding": get_question_embedding(request.question),
-            "patient_id": request.patient_id,
-            "top_k": request.top_k,
-        }
-        vector_response = requests.post(VECTOR_SERVICE_URL, json=vector_payload, timeout=30)
-        vector_response.raise_for_status()
-        vector_data = vector_response.json()
+        question_embedding = get_question_embedding(request.question)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to compute embedding: {exc}")
+
+    try:
+        vector_response = query_vector_service(question_embedding, request.patient_id, request.top_k)
     except requests.RequestException as exc:
         raise HTTPException(status_code=502, detail=f"Vector service error: {exc}")
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to get question embedding: {str(exc)}")
+        raise HTTPException(status_code=500, detail=f"Vector service error: {exc}")
 
-    chunks = vector_data.get("chunks", [])
-    if not chunks:
+    if not vector_response.chunks:
         raise HTTPException(status_code=404, detail="No relevant patient data found.")
 
-    context = "\n\n".join(item["chunk"] for item in chunks)
-    prompt = (
-        "You are a healthcare assistant. Use only the information provided from the patient record to answer the user question. "
-        "If the answer cannot be found in the context, say that the information is unavailable.\n\n"
-        f"Patient context:\n{context}\n\nQuestion: {request.question}\nAnswer:"
-    )
+    context = "\n\n".join(result.chunk for result in vector_response.chunks)
 
     try:
-        completion = openai_client.chat.completions.create(
-            model=LLM_MODEL,
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=400,
-            temperature=0.2,
-        )
-        message = completion.choices[0].message
-        if isinstance(message, dict):
-            answer = message.get("content", "").strip()
-        else:
-            answer = getattr(message, "content", "").strip()
+        answer = create_answer(context, request.question)
     except Exception as exc:
         error_msg = str(exc)
         if "API key" in error_msg or "authentication" in error_msg.lower():
@@ -79,21 +131,3 @@ def ask_question(request: AskRequest):
         "answer": answer,
         "context": context,
     }
-
-
-def get_question_embedding(question: str) -> List[float]:
-    response = openai_client.embeddings.create(model=EMBEDDING_MODEL, input=question)
-    if hasattr(response, "data"):
-        embedding = response.data[0].embedding
-    else:
-        embedding = response["data"][0]["embedding"]
-
-    if hasattr(embedding, "__iter__") and not isinstance(embedding, (str, bytes)):
-        embedding = list(embedding)
-    else:
-        raise ValueError("Unexpected embedding type returned by OpenAI")
-
-    if len(embedding) != VECTOR_DIM:
-        raise ValueError(f"Embedding dimension mismatch: expected {VECTOR_DIM}, got {len(embedding)}")
-
-    return embedding

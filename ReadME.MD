@@ -52,6 +52,16 @@ This system is built as a chain of services that each own a single responsibilit
 - `ai_service`: `8002`
 - `api_gateway`: `8003`
 
+### Demo model recommendation
+
+For a low-cost demo, use these defaults:
+
+- `EMBEDDING_MODEL=text-embedding-3-small`
+- `VECTOR_DIM=1536`
+- `LLM_MODEL=gpt-3.5-turbo`
+
+Override these values in `.env` when you want higher-quality embeddings or a larger LLM.
+
 ```mermaid
 flowchart TB
   Client[User / Frontend]

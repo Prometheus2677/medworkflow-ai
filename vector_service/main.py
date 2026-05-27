@@ -1,26 +1,33 @@
-import os
 import time
-from typing import List, Optional
+from functools import lru_cache
+from typing import Any, Dict, List, Optional
 
-import psycopg2
 from fastapi import FastAPI, HTTPException
-from pgvector.psycopg2 import register_vector
+from pgvector import Vector
 from pydantic import BaseModel
-from dotenv import load_dotenv
 
-try:
-    from pgvector.psycopg2 import Vector
-except ImportError:
-    from pgvector import Vector
+from common.db import get_connection
+from common.settings import BaseServiceSettings, get_settings
 
-load_dotenv()
 
-POSTGRES_HOST = os.getenv("POSTGRES_HOST", "localhost")
-POSTGRES_PORT = int(os.getenv("POSTGRES_PORT", "5432"))
-POSTGRES_DB = os.getenv("POSTGRES_DB", "healthcare")
-POSTGRES_USER = os.getenv("POSTGRES_USER", "postgres")
-POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "postgres")
+class VectorServiceSettings(BaseServiceSettings):
+    postgres_host: str = "localhost"
+    postgres_port: int = 5432
+    postgres_db: str = "healthcare"
+    postgres_user: str = "postgres"
+    postgres_password: str = "postgres"
+    vector_dim: int = 1536
 
+    class Config:
+        env_file = ".env"
+
+
+@lru_cache()
+def get_settings() -> VectorServiceSettings:
+    return VectorServiceSettings()
+
+
+settings = get_settings()
 app = FastAPI(title="Healthcare Vector Search Service")
 
 
@@ -33,51 +40,27 @@ class SearchRequest(BaseModel):
 class SearchResult(BaseModel):
     patient_id: str
     chunk: str
-    metadata: Optional[dict] = None
+    metadata: Optional[Dict[str, Any]] = None
 
 
-def get_connection(retries: int = 5, delay: float = 2.0) -> psycopg2.extensions.connection:
-    """Connect to PostgreSQL with retries."""
-    last_error = None
-    for attempt in range(retries):
-        try:
-            conn = psycopg2.connect(
-                host=POSTGRES_HOST,
-                port=POSTGRES_PORT,
-                dbname=POSTGRES_DB,
-                user=POSTGRES_USER,
-                password=POSTGRES_PASSWORD,
-            )
-            try:
-                register_vector(conn)
-            except psycopg2.ProgrammingError:
-                # Vector extension not ready yet, retry
-                conn.close()
-                raise
-            return conn
-        except (psycopg2.OperationalError, psycopg2.ProgrammingError) as e:
-            last_error = e
-            if attempt < retries - 1:
-                print(f"Attempt {attempt + 1} failed, retrying in {delay}s...")
-                time.sleep(delay)
-    raise Exception(f"Failed to connect to PostgreSQL after {retries} attempts: {last_error}")
+class SearchResponse(BaseModel):
+    chunks: List[SearchResult]
 
 
-@app.on_event("startup")
-def startup_event() -> None:
-    conn = get_connection()
+def initialize_database() -> None:
+    conn = get_connection(settings)
     try:
         with conn:
             with conn.cursor() as cur:
                 cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
                 cur.execute(
-                    """
+                    f"""
                     CREATE TABLE IF NOT EXISTS patient_chunks (
                         id SERIAL PRIMARY KEY,
                         patient_id TEXT NOT NULL,
                         chunk TEXT NOT NULL,
                         metadata JSONB,
-                        embedding VECTOR(3072) NOT NULL
+                        embedding VECTOR({settings.vector_dim}) NOT NULL
                     );
                     """
                 )
@@ -85,15 +68,24 @@ def startup_event() -> None:
         conn.close()
 
 
-@app.post("/search")
+@app.on_event("startup")
+def startup_event() -> None:
+    initialize_database()
+
+
+@app.post("/search", response_model=SearchResponse)
 def search_vector(request: SearchRequest):
-    query = request.query_embedding
-    top_k = request.top_k
-    if top_k < 1 or top_k > 50:
+    if request.top_k < 1 or request.top_k > 50:
         raise HTTPException(status_code=400, detail="top_k must be between 1 and 50.")
 
-    query_vector = Vector(query)
-    conn = get_connection()
+    if len(request.query_embedding) != settings.vector_dim:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Embedding length must be {settings.vector_dim}, got {len(request.query_embedding)}.",
+        )
+
+    query_vector = Vector(request.query_embedding)
+    conn = get_connection(settings)
     try:
         with conn.cursor() as cur:
             if request.patient_id:
@@ -101,13 +93,13 @@ def search_vector(request: SearchRequest):
                     "SELECT patient_id, chunk, metadata FROM patient_chunks "
                     "WHERE patient_id = %s "
                     "ORDER BY embedding <=> %s LIMIT %s;",
-                    (request.patient_id, query_vector, top_k),
+                    (request.patient_id, query_vector, request.top_k),
                 )
             else:
                 cur.execute(
                     "SELECT patient_id, chunk, metadata FROM patient_chunks "
                     "ORDER BY embedding <=> %s LIMIT %s;",
-                    (query_vector, top_k),
+                    (query_vector, request.top_k),
                 )
             rows = cur.fetchall()
     finally:
@@ -115,11 +107,6 @@ def search_vector(request: SearchRequest):
 
     return {
         "chunks": [
-            {
-                "patient_id": row[0],
-                "chunk": row[1],
-                "metadata": row[2],
-            }
-            for row in rows
+            {"patient_id": row[0], "chunk": row[1], "metadata": row[2]} for row in rows
         ]
     }

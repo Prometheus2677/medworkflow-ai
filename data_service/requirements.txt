@@ -4,3 +4,4 @@ openai
 psycopg2-binary
 pgvector
 python-dotenv
+pydantic-settings
