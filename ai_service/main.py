@@ -37,6 +37,7 @@ class AskRequest(BaseModel):
     patient_id: str
     question: str
     top_k: int = 5
+    user_context: Optional[Dict[str, Any]] = None
 
 
 class AskResponse(BaseModel):
@@ -68,12 +69,20 @@ def get_question_embedding(question: str) -> List[float]:
     return embed_text(openai_client, settings.embedding_model, question, settings.vector_dim)
 
 
-def query_vector_service(question_embedding: List[float], patient_id: str, top_k: int) -> VectorSearchResponse:
-    payload = {
+def query_vector_service(
+    question_embedding: List[float],
+    patient_id: str,
+    top_k: int,
+    user_context: Optional[Dict[str, Any]] = None,
+) -> VectorSearchResponse:
+    payload: Dict[str, Any] = {
         "query_embedding": question_embedding,
         "patient_id": patient_id,
         "top_k": top_k,
     }
+    if user_context is not None:
+        payload["user_context"] = user_context
+
     response = vector_session.post(settings.vector_service_url, json=payload, timeout=settings.vector_timeout)
     response.raise_for_status()
     return VectorSearchResponse.parse_obj(response.json())
@@ -106,7 +115,12 @@ def ask_question(request: AskRequest):
         raise HTTPException(status_code=500, detail=f"Failed to compute embedding: {exc}")
 
     try:
-        vector_response = query_vector_service(question_embedding, request.patient_id, request.top_k)
+        vector_response = query_vector_service(
+            question_embedding,
+            request.patient_id,
+            request.top_k,
+            request.user_context,
+        )
     except requests.RequestException as exc:
         raise HTTPException(status_code=502, detail=f"Vector service error: {exc}")
     except Exception as exc:

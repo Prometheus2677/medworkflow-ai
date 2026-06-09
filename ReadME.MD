@@ -52,6 +52,28 @@ Responsible for:
 
 ---
 
+## `fhir_server` (8080)
+
+**HAPI FHIR Server v6.7.0** - Open-source FHIR server for healthcare data management
+
+Responsible for:
+
+* Managing patient demographic data (FHIR Patient resources)
+* Storing clinical observations, conditions, medications (FHIR resources)
+* Providing a REST API for FHIR operations
+* Enabling data integration with health information systems
+
+**Key Endpoints:**
+
+* Metadata: `GET /fhir/metadata`
+* Patients: `GET/POST /fhir/Patient`
+* Observations: `GET/POST /fhir/Observation`
+* Search: `GET /fhir/Patient?name=John`
+
+**See [FHIR_SETUP.md](FHIR_SETUP.md) for complete setup and integration guide.**
+
+---
+
 # Architecture Overview
 
 ```text

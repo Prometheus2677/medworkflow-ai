@@ -35,6 +35,7 @@ class SearchRequest(BaseModel):
     query_embedding: List[float]
     top_k: int = 5
     patient_id: Optional[str] = None
+    user_context: Optional[Dict[str, Any]] = None
 
 
 class SearchResult(BaseModel):
@@ -83,6 +84,11 @@ def search_vector(request: SearchRequest):
             status_code=400,
             detail=f"Embedding length must be {settings.vector_dim}, got {len(request.query_embedding)}.",
         )
+
+    if request.user_context:
+        allowed_patient_ids = request.user_context.get("allowed_patient_ids")
+        if allowed_patient_ids and request.patient_id and request.patient_id not in allowed_patient_ids:
+            raise HTTPException(status_code=403, detail="Access denied for this patient.")
 
     query_vector = Vector(request.query_embedding)
     conn = get_connection(settings)

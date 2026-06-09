@@ -1,11 +1,21 @@
 import requests
 from functools import lru_cache
-from typing import Any, Dict
+from typing import Any, Dict, List
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Form, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel
 
+from common.auth import User, authenticate_user, create_access_token, get_user_from_token
 from common.settings import BaseServiceSettings, get_settings
+
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/token")
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
 
 
 class GatewaySettings(BaseServiceSettings):
@@ -26,6 +36,11 @@ app = FastAPI(title="Healthcare API Gateway")
 http_client = requests.Session()
 
 
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str
+
+
 class QueryRequest(BaseModel):
     patient_id: str
     question: str
@@ -39,15 +54,53 @@ class QueryResponse(BaseModel):
     context: str
 
 
+def get_current_user(token: str = Depends(oauth2_scheme)) -> User:
+    try:
+        return get_user_from_token(token)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Invalid authentication credentials: {exc}",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+@app.post("/token", response_model=TokenResponse)
+def login(username: str = Form(...), password: str = Form(...)):
+    user = authenticate_user(username, password)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    access_token = create_access_token(
+        data={
+            "sub": user.username,
+            "roles": user.roles,
+            "allowed_patient_ids": user.allowed_patient_ids,
+        }
+    )
+    return {"access_token": access_token, "token_type": "bearer"}
+
+
 @app.post("/query", response_model=QueryResponse)
-def query_patient(request: QueryRequest):
+def query_patient(request: QueryRequest, current_user: User = Depends(get_current_user)):
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
+
+    if "nurse" in current_user.roles and request.patient_id not in current_user.allowed_patient_ids:
+        raise HTTPException(status_code=403, detail="Access denied for this patient.")
 
     payload = {
         "patient_id": request.patient_id,
         "question": request.question,
         "top_k": request.top_k,
+        "user_context": {
+            "user_id": current_user.username,
+            "roles": current_user.roles,
+            "allowed_patient_ids": current_user.allowed_patient_ids,
+        },
     }
 
     try:

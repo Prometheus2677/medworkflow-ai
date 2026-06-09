@@ -1,1 +1,4 @@
 CREATE EXTENSION IF NOT EXISTS vector;
+
+-- Create FHIR database for HAPI FHIR Server
+CREATE DATABASE fhir;
