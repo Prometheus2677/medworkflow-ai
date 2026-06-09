@@ -1,0 +1,108 @@
+{
+  "info": {
+    "name": "Healthcare AI API Gateway OAuth2",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "OAuth2 password flow collection for the Healthcare API Gateway"
+  },
+  "item": [
+    {
+      "name": "Get OAuth2 Token",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "username",
+              "value": "alice",
+              "type": "text"
+            },
+            {
+              "key": "password",
+              "value": "secret123",
+              "type": "text"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{host}}/token",
+          "host": [
+            "{{host}}"
+          ],
+          "path": [
+            "token"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Read current user (/me)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{host}}/me",
+          "host": [
+            "{{host}}"
+          ],
+          "path": [
+            "me"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Query patient (/query)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"patient_id\": \"patient-001\",\n  \"question\": \"What is the latest lab result?\",\n  \"top_k\": 5\n}"
+        },
+        "url": {
+          "raw": "{{host}}/query",
+          "host": [
+            "{{host}}"
+          ],
+          "path": [
+            "query"
+          ]
+        }
+      },
+      "response": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "host",
+      "value": "http://localhost:8003"
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    }
+  ]
+}

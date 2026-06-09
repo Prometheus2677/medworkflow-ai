@@ -1,0 +1,23 @@
+[
+  {
+    "username": "doctor1",
+    "full_name": "Dr. Alice",
+    "password_hash": "$2b$12$AMkxH.yBeJ//MI7.D76mmeWzRCcJFZ5gt7maMKnPQfU685kojKVUm",
+    "roles": ["doctor"],
+    "allowed_patient_ids": ["patient-001", "patient-002", "*"]
+  },
+  {
+    "username": "nurse1",
+    "full_name": "Nurse Joy",
+    "password_hash": "$2b$12$oR2sGTVpN9D8dMVgpdsO.ukySyX9OWMOYv3aRww6GQ6y5IkFkGU1a",
+    "roles": ["nurse"],
+    "allowed_patient_ids": ["patient-001"]
+  },
+  {
+    "username": "admin",
+    "full_name": "Admin User",
+    "password_hash": "$2b$12$FB/wH8m/vwndbbTtg3CPUer74iIL59qgw6cQsJ5sNZaZKn5M5w91u",
+    "roles": ["admin"],
+    "allowed_patient_ids": ["*"]
+  }
+]

@@ -5,3 +5,5 @@ python-dotenv
 pydantic-settings
 python-jose
 python-multipart
+passlib[bcrypt]
+bcrypt<5

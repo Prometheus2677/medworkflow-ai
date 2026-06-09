@@ -87,8 +87,10 @@ def search_vector(request: SearchRequest):
 
     if request.user_context:
         allowed_patient_ids = request.user_context.get("allowed_patient_ids")
-        if allowed_patient_ids and request.patient_id and request.patient_id not in allowed_patient_ids:
-            raise HTTPException(status_code=403, detail="Access denied for this patient.")
+        if allowed_patient_ids and request.patient_id:
+            has_full_access = "*" in allowed_patient_ids
+            if not has_full_access and request.patient_id not in allowed_patient_ids:
+                raise HTTPException(status_code=403, detail="Access denied for this patient.")
 
     query_vector = Vector(request.query_embedding)
     conn = get_connection(settings)
