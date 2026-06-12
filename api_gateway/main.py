@@ -1,6 +1,6 @@
 import requests
 from functools import lru_cache
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
@@ -49,13 +49,13 @@ class TokenResponse(BaseModel):
 
 
 class QueryRequest(BaseModel):
-    patient_id: str
+    patient_id: Optional[str] = None
     question: str
     top_k: int = 5
 
 
 class QueryResponse(BaseModel):
-    patient_id: str
+    patient_id: Optional[str] = None
     question: str
     answer: str
     context: str
@@ -97,13 +97,28 @@ def read_current_user(current_user: User = Depends(get_current_user)):
     return current_user
 
 
+@app.get("/patients", response_model=List[str])
+def list_current_user_patients(current_user: User = Depends(get_current_user)):
+    if "*" in current_user.allowed_patient_ids:
+        return ["*"]
+    return current_user.allowed_patient_ids
+
+
 @app.post("/query", response_model=QueryResponse)
 def query_patient(request: QueryRequest, current_user: User = Depends(get_current_user)):
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
-    if not is_allowed_for_patient(current_user, request.patient_id):
+    if request.patient_id and not is_allowed_for_patient(current_user, request.patient_id):
         raise HTTPException(status_code=403, detail="Access denied for this patient.")
+
+    if not request.patient_id and not current_user.allowed_patient_ids:
+        raise HTTPException(status_code=403, detail="No patient access assigned.")
+
+    if not request.patient_id and "*" not in current_user.allowed_patient_ids and len(current_user.allowed_patient_ids) > 1:
+        # Allow searching across all permitted patients when no patient_id is specified
+        # by leaving patient_id empty.
+        pass
 
     payload = {
         "patient_id": request.patient_id,

@@ -122,6 +122,8 @@ Do you want me to do that next?
 
 
 
+This roadmap has been implemented in code across the service stack, excluding frontend work. Below is the Version 2 plan that now matches the current repository changes.
+
 Perfect! Let’s consolidate everything we’ve discussed and create a **detailed, actionable Version 2 roadmap for `medworkflow-ai`**, incorporating **real-world FHIR handling, multi-patient support, advanced AI, and workflow automation**. I’ll structure it **milestone by milestone with technical details**.
 
 ---

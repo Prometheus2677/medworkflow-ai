@@ -7,3 +7,5 @@ python-jose
 python-multipart
 passlib[bcrypt]
 bcrypt<5
+psycopg2-binary
+pgvector

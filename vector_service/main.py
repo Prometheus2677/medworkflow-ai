@@ -1,4 +1,4 @@
-import time
+import logging
 from functools import lru_cache
 from typing import Any, Dict, List, Optional
 
@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException
 from pgvector import Vector
 from pydantic import BaseModel
 
+from common.audit import log_audit_event
 from common.db import get_connection
 from common.settings import BaseServiceSettings, get_settings
 
@@ -28,6 +29,8 @@ def get_settings() -> VectorServiceSettings:
 
 
 settings = get_settings()
+logger = logging.getLogger("healthcare.vector_service")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 app = FastAPI(title="Healthcare Vector Search Service")
 
 
@@ -65,6 +68,18 @@ def initialize_database() -> None:
                     );
                     """
                 )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS search_audit (
+                        id SERIAL PRIMARY KEY,
+                        patient_id TEXT,
+                        top_k INT,
+                        allowed_patient_ids JSONB,
+                        results_count INT,
+                        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+                    );
+                    """
+                )
     finally:
         conn.close()
 
@@ -72,6 +87,20 @@ def initialize_database() -> None:
 @app.on_event("startup")
 def startup_event() -> None:
     initialize_database()
+
+
+def log_search(request: SearchRequest, results_count: int) -> None:
+    logger.info("Vector search patient_id=%s top_k=%s results=%s", request.patient_id, request.top_k, results_count)
+    log_audit_event(
+        settings,
+        "search_audit",
+        {
+            "patient_id": request.patient_id,
+            "top_k": request.top_k,
+            "allowed_patient_ids": request.user_context.get("allowed_patient_ids") if request.user_context else None,
+            "results_count": results_count,
+        },
+    )
 
 
 @app.post("/search", response_model=SearchResponse)
@@ -85,6 +114,7 @@ def search_vector(request: SearchRequest):
             detail=f"Embedding length must be {settings.vector_dim}, got {len(request.query_embedding)}.",
         )
 
+    allowed_patient_ids = None
     if request.user_context:
         allowed_patient_ids = request.user_context.get("allowed_patient_ids")
         if allowed_patient_ids and request.patient_id:
@@ -103,6 +133,13 @@ def search_vector(request: SearchRequest):
                     "ORDER BY embedding <=> %s LIMIT %s;",
                     (request.patient_id, query_vector, request.top_k),
                 )
+            elif allowed_patient_ids and "*" not in allowed_patient_ids:
+                cur.execute(
+                    "SELECT patient_id, chunk, metadata FROM patient_chunks "
+                    "WHERE patient_id = ANY(%s) "
+                    "ORDER BY embedding <=> %s LIMIT %s;",
+                    (allowed_patient_ids, query_vector, request.top_k),
+                )
             else:
                 cur.execute(
                     "SELECT patient_id, chunk, metadata FROM patient_chunks "
@@ -113,8 +150,6 @@ def search_vector(request: SearchRequest):
     finally:
         conn.close()
 
-    return {
-        "chunks": [
-            {"patient_id": row[0], "chunk": row[1], "metadata": row[2]} for row in rows
-        ]
-    }
+    result = [{"patient_id": row[0], "chunk": row[1], "metadata": row[2]} for row in rows]
+    log_search(request, len(result))
+    return {"chunks": result}
