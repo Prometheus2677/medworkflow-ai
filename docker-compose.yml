@@ -47,6 +47,11 @@ services:
       - ./vector_service:/app
       - ./common:/app/common
     command: uvicorn main:app --host 0.0.0.0 --port 8001 --reload
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import http.client; conn = http.client.HTTPConnection('localhost', 8001, timeout=5); conn.request('GET', '/health'); r = conn.getresponse(); exit(0) if r.status == 200 else exit(1)\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   ai_service:
     build:
@@ -54,13 +59,19 @@ services:
       dockerfile: ./ai_service/Dockerfile
     env_file: .env
     depends_on:
-      - vector_service
+      vector_service:
+        condition: service_healthy
     ports:
       - "8002:8002"
     volumes:
       - ./ai_service:/app
       - ./common:/app/common
     command: uvicorn main:app --host 0.0.0.0 --port 8002 --reload
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import http.client; conn = http.client.HTTPConnection('localhost', 8002, timeout=5); conn.request('GET', '/health'); r = conn.getresponse(); exit(0) if r.status == 200 else exit(1)\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   api_gateway:
     build:
@@ -102,7 +113,7 @@ services:
       redis:
         condition: service_started
       ai_service:
-        condition: service_started
+        condition: service_healthy
       data_service:
         condition: service_started
     volumes:

@@ -167,8 +167,8 @@ def log_query(request: AskRequest | InsightRequest, result_type: str) -> None:
     log_audit_event(
         settings,
         "query_audit",
+        result_type,
         {
-            "type": result_type,
             "patient_id": request.patient_id,
             "top_k": request.top_k,
             "user_context": request.user_context,
@@ -243,6 +243,11 @@ def ask_question(request: AskRequest):
         "answer": answer,
         "context": context,
     }
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
 
 
 @app.post("/patient_insights", response_model=InsightResponse)

@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from pgvector import Vector
 from pydantic import BaseModel
 
-from common.audit import log_audit_event
+from common.audit import initialize_audit_table, log_audit_event
 from common.db import get_connection
 from common.settings import BaseServiceSettings, get_settings
 
@@ -68,18 +68,8 @@ def initialize_database() -> None:
                     );
                     """
                 )
-                cur.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS search_audit (
-                        id SERIAL PRIMARY KEY,
-                        patient_id TEXT,
-                        top_k INT,
-                        allowed_patient_ids JSONB,
-                        results_count INT,
-                        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-                    );
-                    """
-                )
+                cur.execute("DROP TABLE IF EXISTS search_audit;")
+                initialize_audit_table(settings, "search_audit")
     finally:
         conn.close()
 
@@ -94,6 +84,7 @@ def log_search(request: SearchRequest, results_count: int) -> None:
     log_audit_event(
         settings,
         "search_audit",
+        "search",
         {
             "patient_id": request.patient_id,
             "top_k": request.top_k,
@@ -101,6 +92,11 @@ def log_search(request: SearchRequest, results_count: int) -> None:
             "results_count": results_count,
         },
     )
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
 
 
 @app.post("/search", response_model=SearchResponse)
